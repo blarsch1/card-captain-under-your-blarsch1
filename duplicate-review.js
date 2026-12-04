@@ -73,8 +73,8 @@ function renderDuplicateReviews(){
     return;
   }
   list.innerHTML=duplicateReviews.map((r,i)=>{
-    const a=r.card_photo_url?`<img src="${esc(r.card_photo_url)}" alt="Flagged card photo" />`:'<div class="duplicate-photo-unavailable">Photo unavailable</div>';
-    const b=r.conflicting_photo_url?`<img src="${esc(r.conflicting_photo_url)}" alt="Earlier card photo" />`:'<div class="duplicate-photo-unavailable">Photo unavailable</div>';
+    const a=duplicatePhotoButton(r.card_photo_path);
+    const b=duplicatePhotoButton(r.conflicting_photo_path);
     return `<article class="duplicate-review-card" data-flag-id="${esc(r.flag_id)}"><div class="duplicate-flag-line"><span>⚠️ POSSIBLE DUPLICATE</span><span>CHECK ${i+1} OF ${duplicateReviews.length}</span></div><div class="duplicate-photo-grid"><div class="duplicate-photo">${a}<strong>${esc(r.card_label||'New submission')}</strong><small>Newly flagged card</small></div><div class="duplicate-photo">${b}<strong>${esc(r.conflicting_card_label||'Earlier submission')}</strong><small>Earlier physical card</small></div></div>${r.reason?`<p class="duplicate-reason">${esc(r.reason)}</p>`:''}<label class="duplicate-note">Commissioner note (optional)<input class="duplicate-resolution-note" maxlength="240" placeholder="Why this is valid / duplicate" /></label><div class="duplicate-actions"><button class="btn duplicate-valid" type="button" data-duplicate-action="valid">✓ Different card</button><button class="btn duplicate-same" type="button" data-duplicate-action="duplicate">🚫 Same card</button><button class="btn duplicate-dismiss" type="button" data-duplicate-action="dismiss">Dismiss flag</button></div></article>`;
   }).join('');
 }
@@ -88,7 +88,7 @@ async function loadDuplicateReviews(){
     const {data,error}=await client.rpc('get_duplicate_card_reviews');
     if(error)throw error;
     const rows=Array.isArray(data)?data:[];
-    duplicateReviews=await Promise.all(rows.map(async r=>({...r,card_photo_url:await duplicatePhotoUrl(r.card_photo_path),conflicting_photo_url:await duplicatePhotoUrl(r.conflicting_photo_path)})));
+    duplicateReviews=rows;
     renderDuplicateReviews();
     duplicateReviewMsg(duplicateReviews.length?`${duplicateReviews.length} possible duplicate${duplicateReviews.length===1?'':'s'} need review.`:'All clear.',!duplicateReviews.length);
   }catch(err){
@@ -126,3 +126,20 @@ document.addEventListener('click',e=>{
 
 const duplicateOldLoadAdmin=loadAdmin;
 loadAdmin=async function(){await duplicateOldLoadAdmin();if(profile?.is_commissioner)await loadDuplicateReviews()};
+
+function duplicatePhotoButton(path){
+ return path?`<button type="button" class="duplicate-photo-unavailable" data-review-photo="${esc(path)}">View photo</button>`:'<div class="duplicate-photo-unavailable">Photo unavailable</div>';
+}
+document.addEventListener('click',async e=>{
+ const b=e.target.closest('[data-review-photo]');
+ if(!b||!profile?.is_commissioner||!session?.user)return;
+ const owner=session.user.id,path=b.dataset.reviewPhoto;
+ if(!duplicateReviews.some(r=>r.card_photo_path===path||r.conflicting_photo_path===path))return;
+ b.disabled=true;b.textContent='Loading…';
+ try{
+  const url=await duplicatePhotoUrl(path);
+  if(!url)throw Error('Photo unavailable');
+  if(!b.isConnected||session?.user?.id!==owner||!profile?.is_commissioner)return;
+  const img=document.createElement('img');img.alt='Review card photo';img.src=url;b.replaceWith(img);
+ }catch(err){b.disabled=false;b.textContent='Retry photo';}
+});
